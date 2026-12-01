@@ -4,7 +4,10 @@ import { readFile } from 'node:fs/promises';
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error('Defina DATABASE_URL.');
 const local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
-const c = new pg.Client({ connectionString: url, ssl: local ? false : { rejectUnauthorized: true } });
+const destino = new URL(url);
+for (const chave of ['sslmode', 'sslcert', 'sslkey', 'sslrootcert', 'ssl']) destino.searchParams.delete(chave);
+const ca = process.env.DATABASE_CA_CERT?.replace(/\\n/g, '\n');
+const c = new pg.Client({ connectionString: destino.toString(), ssl: local ? false : { rejectUnauthorized: true, ...(ca ? { ca } : {}) } });
 try {
   await c.connect();
   await c.query('BEGIN');

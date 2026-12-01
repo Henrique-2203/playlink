@@ -1,12 +1,12 @@
-// API do PLAYLINK (Express). Todas as consultas usam parametros ($1, $2...) - nunca texto concatenado.
 import express from 'express';
 import { z } from 'zod';
 import crypto from 'node:crypto';
 
 const COOKIE = 'pl_sess';
-const DIA = 7 * 24 * 3600;
+const DURACAO_SESSAO = 7 * 24 * 3600;
 
-// ---------- senha e sessao ----------
+  // Senha e sessao
+
 const scrypt = (s, salt) => new Promise((ok, no) => crypto.scrypt(s, salt, 32, (e, k) => (e ? no(e) : ok(k))));
 export async function hashSenha(senha) {
   const salt = crypto.randomBytes(16);
@@ -21,14 +21,27 @@ async function confereSenha(senha, h) {
 const b64 = (b) => Buffer.from(b).toString('base64url');
 
 export function criarApp({ db, segredo = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex') } = {}) {
+  if (process.env.NODE_ENV === 'production' && (!process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32)) {
+    throw new Error('Defina SESSION_SECRET com pelo menos 32 caracteres em produção.');
+  }
   const assina = (txt) => crypto.createHmac('sha256', segredo).update(txt).digest('base64url');
-  const emitir = (uid) => { const p = b64(JSON.stringify({ u: uid, e: Math.floor(Date.now() / 1000) + DIA })); return `${p}.${assina(p)}`; };
+  const emitir = (uid) => { const p = b64(JSON.stringify({ u: uid, e: Math.floor(Date.now() / 1000) + DURACAO_SESSAO })); return `${p}.${assina(p)}`; };
   const ler = (tok) => {
     const [p, s] = String(tok || '').split('.');
-    if (!p || !s || assina(p) !== s) return null;
+    if (!p || !s || !/^[A-Za-z0-9_-]{43}$/.test(s) || tok.split('.').length !== 2) return null;
+    if (!crypto.timingSafeEqual(Buffer.from(assina(p)), Buffer.from(s))) return null;
     try { const d = JSON.parse(Buffer.from(p, 'base64url')); return d.e > Date.now() / 1000 ? d.u : null; } catch { return null; }
   };
-  const cookies = (req) => Object.fromEntries(String(req.headers.cookie || '').split(/;\s*/).filter(Boolean).map((c) => { const i = c.indexOf('='); return [c.slice(0, i), decodeURIComponent(c.slice(i + 1))]; }));
+  const cookies = (req) => {
+    const valores = Object.create(null);
+    for (const item of String(req.headers.cookie || '').split(/;\s*/)) {
+      const i = item.indexOf('=');
+      if (i < 1) continue;
+      try { valores[item.slice(0, i)] = decodeURIComponent(item.slice(i + 1)); }
+      catch { continue; }
+    }
+    return valores;
+  };
   const setCookie = (req, res, valor, seg) => {
     const seguro = req.secure || req.headers['x-forwarded-proto'] === 'https';
     res.setHeader('Set-Cookie', `${COOKIE}=${encodeURIComponent(valor)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seg}${seguro ? '; Secure' : ''}`);
@@ -72,7 +85,8 @@ export function criarApp({ db, segredo = process.env.SESSION_SECRET || crypto.ra
     next();
   });
 
-  // ---------- conta ----------
+  // Conta
+
   const Registro = z.object({
     nome_usuario: z.string().regex(/^[A-Za-z0-9_.]{3,30}$/, 'Nome de usuario: 3 a 30 letras, numeros, _ ou .'),
     email: z.string().max(254).regex(/^[^@\s]+@[^@\s]+\.[^@\s]+$/, 'E-mail invalido.'),
@@ -88,7 +102,7 @@ export function criarApp({ db, segredo = process.env.SESSION_SECRET || crypto.ra
       await t.query('INSERT INTO perfis_jogador (usuario_id, ultimo_acesso) VALUES ($1, now())', [r.usuario_id]);
       return r;
     });
-    setCookie(req, res, emitir(u.usuario_id), DIA);
+    setCookie(req, res, emitir(u.usuario_id), DURACAO_SESSAO);
     res.status(201).json({ ok: true });
   });
   app.post('/api/auth/entrar', limite('login', 15, 15 * 60e3), async (req, res) => {
@@ -97,7 +111,7 @@ export function criarApp({ db, segredo = process.env.SESSION_SECRET || crypto.ra
     // confere a senha mesmo se a conta nao existir (tempo parecido) para nao revelar quais contas existem
     const ok = await confereSenha(d.senha, u?.senha_hash ?? 'scrypt$00$00');
     if (!u || !ok) return res.status(401).json({ erro: 'Usuario ou senha incorretos.' });
-    setCookie(req, res, emitir(u.usuario_id), DIA);
+    setCookie(req, res, emitir(u.usuario_id), DURACAO_SESSAO);
     res.json({ ok: true });
   });
   app.post('/api/auth/sair', (req, res) => { setCookie(req, res, '', 0); res.json({ ok: true }); });
@@ -153,7 +167,8 @@ export function criarApp({ db, segredo = process.env.SESSION_SECRET || crypto.ra
     res.json({ ok: true });
   });
 
-  // ---------- catalogo ----------
+  // Catalogo
+
   app.get('/api/jogos', async (_req, res) => res.json(await q(`
     SELECT j.jogo_id, j.titulo, j.genero, j.plataforma, j.imagem_capa, c.nome_categoria AS categoria,
            (SELECT count(*)::int FROM usuario_jogos uj WHERE uj.jogo_id = j.jogo_id) AS jogadores,
@@ -163,7 +178,8 @@ export function criarApp({ db, segredo = process.env.SESSION_SECRET || crypto.ra
   app.get('/api/idiomas', async (_req, res) => res.json(await q('SELECT nome_idioma, codigo_iso FROM idiomas ORDER BY nome_idioma')));
   app.get('/api/tendencias', async (_req, res) => res.json(await q('SELECT jogo_id, titulo, grupos::int, jogadores::int, topicos::int, pontos::int FROM v_tendencias ORDER BY pontos DESC, titulo')));
 
-  // ---------- jogadores ----------
+  // Jogadores
+
   app.get('/api/jogadores', async (req, res) => {
     const jogo = req.query.jogo ? idDe(req.query.jogo) : null;
     res.json(await q(`
@@ -200,7 +216,8 @@ export function criarApp({ db, segredo = process.env.SESSION_SECRET || crypto.ra
     res.json({ seguindo: !apagou.length });
   });
 
-  // ---------- grupos ----------
+  // Grupos
+
   const GRUPO_SQL = `
     SELECT g.grupo_id, g.titulo, g.descricao, g.status, g.max_membros, g.data_criacao, j.jogo_id, j.titulo AS jogo,
            u.nome_usuario AS lider, i.nome_idioma AS idioma,
@@ -252,7 +269,8 @@ export function criarApp({ db, segredo = process.env.SESSION_SECRET || crypto.ra
     res.status(201).json({ ok: true });
   });
 
-  // ---------- mensagens ----------
+  // Mensagens
+
   app.get('/api/conversas', exige, async (req, res) => res.json(await q(`
     SELECT DISTINCT ON (o.usuario_id) o.nome_usuario, p.cor_avatar, m.texto AS ultima, m.enviada_em AS quando,
            COALESCE(p.ultimo_acesso > now() - interval '15 minutes', false) AS online
@@ -275,7 +293,8 @@ export function criarApp({ db, segredo = process.env.SESSION_SECRET || crypto.ra
     res.status(201).json({ ok: true });
   });
 
-  // ---------- forum ----------
+  // Forum
+
   app.get('/api/jogos/:id/forum', async (req, res) => {
     const id = idDe(req.params.id);
     res.json(await q(`
