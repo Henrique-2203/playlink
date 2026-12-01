@@ -5,10 +5,9 @@
 --          CATEGORIAS, JOGOS, GRUPOS, MEMBROS_GRUPO, AVALIACOES)
 -- Parte 2: tabelas de apoio que o site usa (perfil, seguidores, mensagens,
 --          forum e vinculo com o Resenha). Marcadas como "EXTENSAO".
--- Este arquivo pode ser executado varias vezes (recria tudo do zero).
+-- Instalacao inicial; nao executar sobre um schema existente.
 -- =====================================================================
 
-DROP SCHEMA IF EXISTS playlink CASCADE;
 CREATE SCHEMA playlink;
 SET search_path = playlink, public;
 
@@ -119,13 +118,17 @@ CREATE FUNCTION fn_valida_entrada() RETURNS trigger AS $$
 DECLARE g grupos%ROWTYPE; total INT;
 BEGIN
   SELECT * INTO g FROM grupos WHERE grupo_id = NEW.grupo_id FOR UPDATE;
-  IF NEW.cargo <> 'lider' THEN                       -- o lider entra pelo trigger acima
+  IF NOT FOUND THEN RAISE EXCEPTION 'Grupo nao encontrado.'; END IF;
+  IF NEW.cargo = 'lider' AND NEW.usuario_id <> g.lider_id THEN
+    RAISE EXCEPTION 'Somente o criador pode ser lider.';
+  END IF;
+  IF NEW.cargo <> 'lider' THEN
     IF g.status = 'fechado' THEN RAISE EXCEPTION 'Este grupo esta fechado.'; END IF;
     SELECT count(*) INTO total FROM membros_grupo WHERE grupo_id = NEW.grupo_id;
     IF total >= g.max_membros THEN RAISE EXCEPTION 'Este grupo ja esta cheio.'; END IF;
   END IF;
   RETURN NEW;
-END $$ LANGUAGE plpgsql;
+END $$ LANGUAGE plpgsql SET search_path = playlink, public;
 CREATE TRIGGER tg_valida_entrada BEFORE INSERT ON membros_grupo
   FOR EACH ROW EXECUTE FUNCTION fn_valida_entrada();
 
@@ -157,13 +160,19 @@ CREATE TRIGGER tg_valida_avaliacao BEFORE INSERT OR UPDATE ON avaliacoes
 
 -- 5) A reputacao do usuario e sempre a media das notas que ele recebeu.
 CREATE FUNCTION fn_atualiza_reputacao() RETURNS trigger AS $$
-DECLARE uid INT := COALESCE(NEW.avaliado_id, OLD.avaliado_id);
+DECLARE anterior INT; atual INT; uid INT;
 BEGIN
-  UPDATE usuarios SET reputacao = COALESCE(
-    (SELECT round(avg(nota)::numeric, 2) FROM avaliacoes WHERE avaliado_id = uid), 0)
-  WHERE usuario_id = uid;
+  IF TG_OP <> 'INSERT' THEN anterior := OLD.avaliado_id; END IF;
+  IF TG_OP <> 'DELETE' THEN atual := NEW.avaliado_id; END IF;
+  FOR uid IN SELECT DISTINCT x FROM unnest(ARRAY[anterior, atual]) AS t(x)
+             WHERE x IS NOT NULL ORDER BY x LOOP
+    PERFORM 1 FROM usuarios WHERE usuario_id = uid FOR NO KEY UPDATE;
+    UPDATE usuarios SET reputacao = COALESCE(
+      (SELECT round(avg(nota)::numeric, 2) FROM avaliacoes WHERE avaliado_id = uid), 0)
+    WHERE usuario_id = uid;
+  END LOOP;
   RETURN NULL;
-END $$ LANGUAGE plpgsql;
+END $$ LANGUAGE plpgsql SET search_path = playlink, public;
 CREATE TRIGGER tg_reputacao AFTER INSERT OR UPDATE OR DELETE ON avaliacoes
   FOR EACH ROW EXECUTE FUNCTION fn_atualiza_reputacao();
 
@@ -269,3 +278,8 @@ SELECT j.jogo_id, j.titulo,
      + (SELECT count(*) FROM usuario_jogos uj WHERE uj.jogo_id = j.jogo_id) * 5
      + (SELECT count(*) FROM topicos_forum t WHERE t.jogo_id = j.jogo_id) * 3                   AS pontos
 FROM jogos j;
+
+-- Indices adicionais de integridade e busca
+CREATE UNIQUE INDEX ux_usuarios_nome_ci ON usuarios (lower(nome_usuario));
+CREATE UNIQUE INDEX ux_usuarios_email_ci ON usuarios (lower(email));
+CREATE INDEX ix_usuario_jogos_jogo ON usuario_jogos (jogo_id, usuario_id);
