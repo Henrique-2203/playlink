@@ -9,7 +9,9 @@
     "db:setup": "node src/setup.js",
     "test": "node test/api.mjs",
     "test:sql": "node sql/testar.mjs",
-    "test:site": "node test/site.mjs"
+    "test:site": "node test/site.mjs",
+    "test:integridade": "node sql/testar_integridade.mjs",
+    "test:all": "npm run test:sql && npm test && npm run test:integridade && npm run test:site"
   },
   "engines": {
     "node": ">=20"
