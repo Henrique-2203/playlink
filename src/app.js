@@ -93,7 +93,7 @@ export function criarApp({ db, segredo = process.env.SESSION_SECRET || crypto.ra
   });
   app.post('/api/auth/entrar', limite('login', 15, 15 * 60e3), async (req, res) => {
     const d = valida(z.object({ login: z.string().min(1).max(254), senha: z.string().min(1).max(72) }), req.body);
-    const u = await um('SELECT usuario_id, senha_hash FROM usuarios WHERE lower(nome_usuario) = lower($1) OR email = lower($1)', [d.login]);
+    const u = await um('SELECT usuario_id, senha_hash FROM usuarios WHERE lower(nome_usuario) = lower($1) OR lower(email) = lower($1)', [d.login]);
     // confere a senha mesmo se a conta nao existir (tempo parecido) para nao revelar quais contas existem
     const ok = await confereSenha(d.senha, u?.senha_hash ?? 'scrypt$00$00');
     if (!u || !ok) return res.status(401).json({ erro: 'Usuario ou senha incorretos.' });
@@ -181,8 +181,8 @@ export function criarApp({ db, segredo = process.env.SESSION_SECRET || crypto.ra
     SELECT o.nome_usuario, po.estilo, po.nivel, po.horario_disponivel, po.bio, po.cor_avatar, o.reputacao::float AS reputacao,
            COALESCE(po.ultimo_acesso > now() - interval '15 minutes', false) AS online,
            count(*)::int AS jogos_em_comum, json_agg(j.titulo ORDER BY j.titulo) AS jogos,
-           (po.horario_disponivel IS NOT DISTINCT FROM pe.horario_disponivel) AS mesmo_horario,
-           (po.estilo IS NOT DISTINCT FROM pe.estilo) AS mesmo_estilo
+           COALESCE(po.horario_disponivel = pe.horario_disponivel, false) AS mesmo_horario,
+           COALESCE(po.estilo = pe.estilo, false) AS mesmo_estilo
     FROM perfis_jogador pe
     JOIN usuario_jogos ue ON ue.usuario_id = pe.usuario_id
     JOIN usuario_jogos uo ON uo.jogo_id = ue.jogo_id AND uo.usuario_id <> pe.usuario_id

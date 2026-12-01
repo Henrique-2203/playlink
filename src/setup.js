@@ -1,14 +1,25 @@
-// Cria as tabelas e os dados de exemplo no banco apontado por DATABASE_URL:
-//   DATABASE_URL="postgresql://..." npm run db:setup
-// (ou cole os arquivos de sql/ no editor SQL do seu provedor de banco)
 import pg from 'pg';
 import { readFile } from 'node:fs/promises';
+
 const url = process.env.DATABASE_URL;
-if (!url) { console.error('Defina DATABASE_URL.'); process.exit(1); }
-const c = new pg.Client({ connectionString: url, ssl: /localhost|127\.0\.0\.1/.test(url) ? false : { rejectUnauthorized: false } });
-await c.connect();
-for (const f of ['01_schema.sql', '02_dados_exemplo.sql']) {
-  await c.query(await readFile(new URL(`../sql/${f}`, import.meta.url), 'utf8'));
-  console.log('ok:', f);
+if (!url) throw new Error('Defina DATABASE_URL.');
+const local = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname);
+const c = new pg.Client({ connectionString: url, ssl: local ? false : { rejectUnauthorized: true } });
+try {
+  await c.connect();
+  await c.query('BEGIN');
+  const { rows } = await c.query("SELECT 1 FROM pg_namespace WHERE nspname = 'playlink'");
+  if (rows.length) throw new Error('O schema playlink ja existe. Use uma migracao, nao a instalacao.');
+  for (const f of ['01_schema.sql', '02_dados_exemplo.sql']) {
+    const sql = await readFile(new URL(`../sql/${f}`, import.meta.url), 'utf8');
+    await c.query(sql);
+  }
+  await c.query('COMMIT');
+  console.log('Banco inicializado.');
+} catch (erro) {
+  await c.query('ROLLBACK').catch(() => {});
+  console.error(erro.message);
+  process.exitCode = 1;
+} finally {
+  await c.end();
 }
-await c.end();
