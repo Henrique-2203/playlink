@@ -3,9 +3,18 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const PORTA = 3199, shots = process.env.SHOTS;
-const srv = spawn('node', ['server.js'], { cwd: new URL('..', import.meta.url).pathname, env: { ...process.env, PORT: PORTA, DATABASE_URL: '' }, stdio: ['ignore', 'pipe', 'inherit'] });
+const srv = spawn(process.execPath, ['server.js'], {
+  cwd: fileURLToPath(new URL('..', import.meta.url)),
+  env: {
+    ...process.env,
+    PORT: String(PORTA),
+    DATABASE_URL: ''
+  },
+  stdio: ['ignore', 'pipe', 'inherit']
+});
 await new Promise((ok) => srv.stdout.on('data', (d) => /PLAYLINK em/.test(String(d)) && ok()));
 const b = await chromium.launch();
 const ctx = await b.newContext({ viewport: { width: 1360, height: 900 } });
