@@ -37,6 +37,7 @@ assert.equal((await anon.get('/api/conversas')).status, 401, 'precisa de login')
 assert.equal((await anon.raw('POST', '/api/grupos', undefined, { 'Content-Type': 'text/plain' })).status, 401);
 await ok(ent.post('/api/auth/sair')); assert.equal((await ent.get('/api/eu')).dados.usuario, null, 'sair');
 assert.equal((await anon.get('/api/eu', undefined, { Cookie: 'pl_sess=adulterado.abc' })).dados.usuario, null);
+assert.equal((await ok(anon.get('/api/eu', undefined, { Cookie: 'pl_sess=%ZZ' }))).usuario, null);
 
 // ---- catalogo e perfil ----
 const jogos = await ok(anon.get('/api/jogos')); assert.equal(jogos.length, 19);
