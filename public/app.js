@@ -321,7 +321,7 @@ async function abrirPerfil(nome) {
     <h3 class="sub-h">Avaliações recebidas</h3>
     ${u.avaliacoes.length ? u.avaliacoes.map(a => `<p class="aval"><b>★ ${a.nota}</b> ${esc(a.avaliador)} <small>em ${esc(a.grupo)}</small>${a.comentario ? `<br>${esc(a.comentario)}` : ''}</p>`).join('') : '<p class="sub">Nenhuma avaliação ainda.</p>'}
     <div class="dialog-actions">
-      ${resenha ? `<span class="sub">No Resenha: <b>${esc(resenha)}</b></span><a class="primary-button" href="https://resenha-br.com.br/app?add=${encodeURIComponent(resenha)}" target="_blank" rel="noopener noreferrer">Adicionar no Resenha</a>` : '<span class="sub">Ainda não vinculou uma conta do Resenha.</span>'}
+      ${resenha ? `<span class="sub">No Resenha: <b>${esc(resenha)}</b></span><a class="primary-button" href="https://resenhabr.com.br/app?add=${encodeURIComponent(resenha)}" target="_blank" rel="noopener noreferrer">Adicionar no Resenha</a>` : '<span class="sub">Ainda não vinculou uma conta do Resenha.</span>'}
       <button type="button" class="mini-button" data-msg>Mensagem</button>
     </div></div>`;
   $('[data-fechar]', d).addEventListener('click', () => fecharJanela(d));
